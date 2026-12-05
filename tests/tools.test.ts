@@ -23,7 +23,7 @@ const ALL_REGISTRARS = [
 
 /** Harness whose fetch is a spy, so "did this touch the network?" is assertable. */
 async function harnessWithSpy(apiBody: unknown = { ok: true }, options?: TestHarnessOptions) {
-  const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input);
     const token = tokenHandler()(url);
     if (token) return token;
@@ -417,7 +417,7 @@ describe('checkout safety', () => {
     // The charge may have gone through before the failure. Without the key the
     // model cannot "reuse the SAME key", so its retry would mint a new one and
     // the server would treat it as a second charge.
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       const token = tokenHandler()(url);
       if (token) return token;
