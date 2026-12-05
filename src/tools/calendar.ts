@@ -1,11 +1,19 @@
-import { McpToolError, toolAnnotations, PositiveInt, IsoDate } from '@chrischall/mcp-utils';
+import {
+  McpToolError,
+  toolAnnotations,
+  PositiveInt,
+  IsoDate,
+  briefDate,
+  briefLine,
+  briefResult,
+  asString,
+  isRecord,
+} from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { MhlbClient } from '../client.js';
-import { UNTRUSTED, schoolMeta, untrustedRead } from './_shared.js';
+import { UNTRUSTED, UNTRUSTED_WHO_WROTE, schoolMeta, untrustedRead } from './_shared.js';
 import { buildStudentDirectory, type StudentDirectory } from './student-directory.js';
-
-const BRIEF_MAX = 120;
 
 const STUDENT_DESCRIPTION =
   'Limit to one student: their first name as listed, or their student id from mhlb_list_students. ' +
@@ -23,9 +31,7 @@ function studentArg(students: StudentDirectory | null | undefined) {
   return (students ? base.meta({ enum: students.labels }) : base).optional().describe(STUDENT_DESCRIPTION);
 }
 
-function str(v: unknown): string | undefined {
-  return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
-}
+const str = (v: unknown): string | undefined => asString(v, { trim: true });
 
 /**
  * The calendar's status classes, read as words. The site's FullCalendar
@@ -47,31 +53,24 @@ function statusOf(className: unknown): string {
 
 /**
  * One calendar event as one line, `<student>: title — <ISO date | no date> —
- * <status>`, at most 120 characters (the title is shortened). Read only from
- * the fields the calendar's events carry: `title`, `start`, `className`.
- *
- * A line whose text starts with `-- ` or `\` — a school can name an event
- * `-- none` — is escaped with one leading `\`, so an item can never read as a
- * note; the host strips that one backslash from every item line (the
- * consolidated brief-view contract, vibo-mcp#206/#207).
+ * <status>`, via mcp-utils' shared brief-view contract (`briefLine`: at most
+ * 120 characters, the title cut first; a line starting `-- ` or `\` escaped
+ * with one leading `\`, so an item never reads as a note). Read only from the
+ * fields the calendar's events carry: `title`, `start`, `className`.
  */
-export function briefLine(event: unknown, studentLabel?: string): string {
-  const e = (event && typeof event === 'object' ? event : {}) as Record<string, unknown>;
+export function calendarBriefLine(event: unknown, studentLabel?: string): string {
+  const e = isRecord(event) ? event : {};
   const title = str(e.title) ?? 'lunch';
-  const start = str(e.start);
-  const date = start && /^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : 'no date';
-  const lead = studentLabel ? `${studentLabel}: ` : title;
-  const escape = lead.startsWith('-- ') || lead.startsWith('\\') ? '\\' : '';
-  const prefix = escape + (studentLabel ? `${studentLabel}: ` : '');
-  const tail = ` — ${date} — ${statusOf(e.className)}`;
-  const room = BRIEF_MAX - tail.length - prefix.length;
-  const shown = title.length > room ? `${title.slice(0, Math.max(room - 1, 0))}…` : title;
-  return `${prefix}${shown}${tail}`.slice(0, BRIEF_MAX);
+  return briefLine({
+    title: studentLabel ? `${studentLabel}: ${title}` : title,
+    date: briefDate(str(e.start)),
+    status: statusOf(e.className),
+  });
 }
 
 function eventsOf(data: unknown): unknown[] | null {
-  if (!data || typeof data !== 'object') return null;
-  const events = (data as Record<string, unknown>).events;
+  if (!isRecord(data)) return null;
+  const events = data.events;
   return Array.isArray(events) ? events : null;
 }
 
@@ -147,12 +146,15 @@ export function registerCalendarTools(
         // Names for the line prefix; a failed listing costs the prefix, never the answer.
         if (!dir) dir = await directory().catch(() => null);
         if (events === null) {
-          return untrustedRead(['-- error: the calendar answered without an events list']);
+          return briefResult([], {
+            whoWrote: UNTRUSTED_WHO_WROTE,
+            errors: ['the calendar answered without an events list'],
+          });
         }
         const lines = events.map((e) =>
-          briefLine(e, dir?.labelFor((e as Record<string, unknown> | null)?.studentId)),
+          calendarBriefLine(e, dir?.labelFor((e as Record<string, unknown> | null)?.studentId)),
         );
-        return untrustedRead(lines.length > 0 ? lines : ['-- none']);
+        return briefResult(lines, { whoWrote: UNTRUSTED_WHO_WROTE });
       }
       return untrustedRead(events && events !== all ? { ...(data as Record<string, unknown>), events } : data);
     },

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { McpToolError, toolAnnotations, PositiveInt, confirmTokenParam } from '@chrischall/mcp-utils';
+import { McpToolError, toolAnnotations, PositiveInt, confirmTokenParam, messageOf } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { MhlbClient } from '../client.js';
@@ -145,7 +145,7 @@ export function registerCheckoutTools(server: McpServer, client: MhlbClient): vo
         // A timeout, dropped connection or 5xx can land AFTER the server has
         // charged. The key is the only thing that makes a retry safe, and a
         // generated one exists nowhere but here — so it must ride on the error.
-        const detail = cause instanceof Error ? cause.message : String(cause);
+        const detail = messageOf(cause);
         throw new McpToolError(
           `Checkout failed and may or may not have charged (idempotencyKey=${key}): ${detail}`,
           {

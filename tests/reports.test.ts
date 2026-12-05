@@ -41,7 +41,7 @@ const scratch = () => {
 const PDF = new TextEncoder().encode('%PDF-1.4\nreport-bytes\n%%EOF');
 
 async function harness() {
-  const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input);
     return (
       tokenHandler()(url) ??
@@ -334,7 +334,7 @@ describe('report tools', () => {
 
   /** A harness whose /event/transactionDetails answers with `record`. */
   async function txHarness(record: unknown) {
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       const token = tokenHandler()(url);
       if (token) return token;
@@ -445,7 +445,7 @@ describe('report tools', () => {
   it('refuses to return an oversized report inline', async () => {
     const big = new Uint8Array(800_000);
     big.set(new TextEncoder().encode('%PDF-1.4'));
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       return (
         tokenHandler()(url) ??
@@ -485,7 +485,7 @@ describe('report tools', () => {
 
   it('reports an HTML 200 as a lapsed session, not a PDF written to disk', async () => {
     process.env.MYHOTLUNCHBOX_OUTPUT_DIR = scratch();
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       return (
         tokenHandler()(url) ??
@@ -512,7 +512,7 @@ describe('report tools', () => {
     ['a JSON error body served as octet-stream', 'application/octet-stream'],
   ])('rejects a non-PDF 200 (%s) instead of writing it to disk', async (_label, ct) => {
     process.env.MYHOTLUNCHBOX_OUTPUT_DIR = scratch();
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       if (tokenHandler()(url)) return tokenHandler()(url) as Response;
       return new Response('not a pdf at all', {
@@ -542,7 +542,7 @@ describe('report tools', () => {
   });
 
   it('classifies a 429 on the binary path the same as on the JSON path', async () => {
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       return (
         tokenHandler()(url) ??
@@ -558,7 +558,7 @@ describe('report tools', () => {
   });
 
   it('classifies a 403 on the binary path as a role mismatch', async () => {
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       return tokenHandler()(url) ?? new Response('denied', { status: 403 });
     });
@@ -570,7 +570,7 @@ describe('report tools', () => {
   });
 
   it('explains a 500 as a no-match rather than "service is down"', async () => {
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       return tokenHandler()(url) ?? new Response('boom', { status: 500 });
     });

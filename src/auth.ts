@@ -1,9 +1,8 @@
 import {
-  EdgeBlockedError,
   McpToolError,
   RateLimitError,
   UnreachableError,
-  detectEdgeBlock,
+  assertNotEdgeBlocked,
   truncateErrorMessage,
   withAmbientCancellation,
 } from '@chrischall/mcp-utils';
@@ -182,14 +181,10 @@ export class MhlbAuth {
       // points at a credential on an account that locks on failed attempts.
       // Not an invalid_grant, so it latches nothing and triggers no fallback
       // password grant (chrischall/mcp-host#1015).
-      const edge = detectEdgeBlock({ body: raw, headers: res.headers, status: res.status });
-      if (edge !== null) {
-        throw new EdgeBlockedError(res.status, edge.vendor, {
-          service: 'My Hot Lunchbox',
-          method: 'POST',
-          path: `${API_PREFIX}/auth/login`,
-        });
-      }
+      assertNotEdgeBlocked(
+        { body: raw, headers: res.headers, status: res.status },
+        { service: 'My Hot Lunchbox', method: 'POST', path: `${API_PREFIX}/auth/login` },
+      );
       // A throttle or an outage never judged the password either. Only a 4xx
       // from the token endpoint itself is a verdict on the credential; a 429,
       // a 5xx or a gateway page must not read as "rejected the sign-in",
