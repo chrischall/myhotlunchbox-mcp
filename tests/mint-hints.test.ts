@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createTestHarness } from '@chrischall/mcp-utils/test';
+import {
+  createTestHarness,
+  expectMintHintContract,
+  listRegisteredTools,
+  mintHintReport,
+  type ListedTool,
+} from '@chrischall/mcp-utils/test';
 import { MhlbClient } from '../src/client.js';
 import { registerAccountTools } from '../src/tools/account.js';
 import { registerStudentTools } from '../src/tools/students.js';
-import { registerCalendarTools, briefLine } from '../src/tools/calendar.js';
+import { registerCalendarTools, calendarBriefLine } from '../src/tools/calendar.js';
 import { registerOrderTools } from '../src/tools/orders.js';
 import { registerBillingTools } from '../src/tools/billing.js';
 import { registerCheckoutTools } from '../src/tools/checkout.js';
@@ -21,10 +27,6 @@ import { jsonResponse, testConfig, tokenHandler } from './helpers.js';
  * against the SERVED tool list — what a host reads — rather than a hand-kept
  * copy of the registrars' configs.
  */
-
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
 
 /** The intent every tool declares — this table is the assertion. */
 const EXPECTED_INTENT: Record<string, string> = {
@@ -69,13 +71,6 @@ const STUDENTS = [
   { id: 102, firstName: 'Blake' },
 ];
 
-interface ListedTool {
-  name: string;
-  _meta?: Record<string, unknown>;
-  annotations?: { readOnlyHint?: boolean };
-  inputSchema: { properties?: Record<string, Record<string, unknown>>; required?: string[] };
-}
-
 function clientWith(apiBody: (url: string, init: RequestInit) => unknown) {
   const fetchSpy = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = String(input);
@@ -101,13 +96,28 @@ async function harnessFor(client: MhlbClient, students: StudentDirectory | null)
 
 async function listed(students: StudentDirectory | null = null): Promise<ListedTool[]> {
   const { client } = clientWith(() => ({}));
-  const h = await harnessFor(client, students);
-  try {
-    return (await h.client.listTools()).tools as unknown as ListedTool[];
-  } finally {
-    await h.close();
-  }
+  return listRegisteredTools((server) => {
+    registerAccountTools(server, client);
+    registerStudentTools(server, client);
+    registerCalendarTools(server, client, students);
+    registerOrderTools(server, client);
+    registerBillingTools(server, client);
+    registerCheckoutTools(server, client);
+    registerReportTools(server, client);
+    registerHealthcheckTools(server, client);
+  });
 }
+
+/** EXPECTED_INTENT regrouped as mintHintReport's `byIntent`: intent → sorted tool names. */
+function expectedByIntent(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [name, intent] of Object.entries(EXPECTED_INTENT)) (out[intent] ??= []).push(name);
+  for (const names of Object.values(out)) names.sort();
+  return out;
+}
+
+const studentProp = (t: ListedTool) =>
+  (t.inputSchema?.properties as Record<string, Record<string, unknown>> | undefined)?.student;
 
 const mintOf = (t: ListedTool) => t._meta?.mint as Record<string, unknown> | undefined;
 
@@ -121,44 +131,12 @@ describe('_meta.mint on tools/list', () => {
     expect(tools.filter((t) => !mintOf(t)).map((t) => t.name)).toEqual(['mhlb_healthcheck']);
   });
 
-  it.each(Object.entries(EXPECTED_INTENT))('%s declares domain school and intent %s', async (name, intent) => {
-    const mint = mintOf((await listed()).find((t) => t.name === name)!);
-    expect(mint?.domain).toBe('school');
-    expect(mint?.intent).toBe(intent);
-  });
-
-  it('every hint is shaped per the host contract', async () => {
-    for (const tool of await listed(buildStudentDirectory(STUDENTS))) {
-      const mint = mintOf(tool);
-      if (!mint) continue;
-      const name = tool.name;
-      const props = tool.inputSchema.properties ?? {};
-      expect(Object.keys(mint).filter((k) => !KEYS.includes(k)), name).toEqual([]);
-      expect(DOMAINS, name).toContain(mint.domain);
-      expect(INTENTS, name).toContain(mint.intent);
-      if ('canonical' in mint) {
-        expect(mint.canonical, name).toBe(true);
-        expect(tool.annotations?.readOnlyHint, name).toBe(true);
-        expect(['whats-new', 'whats-due', 'whats-on'], name).toContain(mint.intent);
-        expect(props, name).toHaveProperty('view');
-        expect(props.view.enum, name).toContain('brief');
-      }
-      if ('subject' in mint) expect(props, name).toHaveProperty(mint.subject as string);
-      if ('when' in mint) {
-        const when = mint.when as Record<string, unknown>;
-        expect(Object.keys(when).sort(), name).toEqual(['end', 'start']);
-        expect(props, name).toHaveProperty(when.start as string);
-        expect(props, name).toHaveProperty(when.end as string);
-      }
-      if ('aliases' in mint) {
-        const aliases = mint.aliases as string[];
-        expect(aliases.length, name).toBeLessThanOrEqual(8);
-        for (const a of aliases) {
-          expect(a.length, name).toBeLessThanOrEqual(40);
-          expect(a, name).toBe(a.toLowerCase());
-        }
-      }
-    }
+  it('every hint meets the mcp-host contract (school domain, shape, canonical rules, argument names)', async () => {
+    const tools = await listed(buildStudentDirectory(STUDENTS));
+    expectMintHintContract(tools, { prefix: 'mhlb', domain: 'school' });
+    const byIntent = mintHintReport(tools, { prefix: 'mhlb', domain: 'school' }).byIntent;
+    const sorted = Object.fromEntries(Object.entries(byIntent).map(([k, v]) => [k, [...v].sort()]));
+    expect(sorted).toEqual(expectedByIntent());
   });
 
   it('marks exactly one canonical read: the lunch calendar for whats-on', async () => {
@@ -182,13 +160,13 @@ describe('_meta.mint on tools/list', () => {
 
   it('publishes the student labels as an enum when they were listed at start', async () => {
     const cal = (await listed(buildStudentDirectory(STUDENTS))).find((t) => t.name === 'mhlb_get_calendar')!;
-    expect(cal.inputSchema.properties?.student.enum).toEqual(['Avery', 'Blake']);
+    expect(studentProp(cal)?.enum).toEqual(['Avery', 'Blake']);
   });
 
   it('publishes the student argument with no enum (never an empty one) when nothing was listed', async () => {
     const cal = (await listed(null)).find((t) => t.name === 'mhlb_get_calendar')!;
-    expect(cal.inputSchema.properties?.student).toBeDefined();
-    expect(cal.inputSchema.properties?.student).not.toHaveProperty('enum');
+    expect(studentProp(cal)).toBeDefined();
+    expect(studentProp(cal)).not.toHaveProperty('enum');
   });
 });
 
@@ -376,44 +354,44 @@ describe('mhlb_get_calendar view: brief', () => {
   });
 
   it('keeps every line within 120 characters, shortening the title', () => {
-    const line = briefLine({ title: 'x'.repeat(300), start: '2026-09-14', className: ['event-paid'] }, 'Avery');
+    const line = calendarBriefLine({ title: 'x'.repeat(300), start: '2026-09-14', className: ['event-paid'] }, 'Avery');
     expect(line.length).toBeLessThanOrEqual(120);
     expect(line.endsWith(' — 2026-09-14 — paid')).toBe(true);
     expect(line.startsWith('Avery: x')).toBe(true);
   });
 
   it('reads both class spellings the site uses as status words, ignoring styling classes', () => {
-    expect(briefLine({ title: 'Lunch', start: '2026-09-14', className: ['past-event', 'event-paid', 'fc-x'] }))
+    expect(calendarBriefLine({ title: 'Lunch', start: '2026-09-14', className: ['past-event', 'event-paid', 'fc-x'] }))
       .toBe('Lunch — 2026-09-14 — past/paid');
-    expect(briefLine({ title: 'Holiday', start: '2026-09-14', className: ['school-event'] }))
+    expect(calendarBriefLine({ title: 'Holiday', start: '2026-09-14', className: ['school-event'] }))
       .toBe('Holiday — 2026-09-14 — school event');
   });
 
   it('escapes a line whose text starts with "-- " so an item never reads as a note', () => {
-    expect(briefLine({ title: '-- none', start: '2026-09-14', className: ['event-paid'] }))
+    expect(calendarBriefLine({ title: '-- none', start: '2026-09-14', className: ['event-paid'] }))
       .toBe('\\-- none — 2026-09-14 — paid');
-    expect(briefLine({ title: '-- 1 of 9 shown', start: '2026-09-14' }, '-- Avery'))
+    expect(calendarBriefLine({ title: '-- 1 of 9 shown', start: '2026-09-14' }, '-- Avery'))
       .toBe('\\-- Avery: -- 1 of 9 shown — 2026-09-14 — no status');
   });
 
   it('escapes a line whose text starts with a backslash, since the host strips one from every item', () => {
-    expect(briefLine({ title: '\\menu', start: '2026-09-14', className: ['event-paid'] }))
+    expect(calendarBriefLine({ title: '\\menu', start: '2026-09-14', className: ['event-paid'] }))
       .toBe('\\\\menu — 2026-09-14 — paid');
   });
 
   it('leaves a title that only contains "-- " later in the line alone', () => {
-    expect(briefLine({ title: '-- none', start: '2026-09-14', className: ['event-paid'] }, 'Avery'))
+    expect(calendarBriefLine({ title: '-- none', start: '2026-09-14', className: ['event-paid'] }, 'Avery'))
       .toBe('Avery: -- none — 2026-09-14 — paid');
   });
 
   it('keeps an escaped line within 120 characters, the title cut first', () => {
-    const line = briefLine({ title: '-- ' + 'x'.repeat(300), start: '2026-09-14', className: ['event-paid'] });
+    const line = calendarBriefLine({ title: '-- ' + 'x'.repeat(300), start: '2026-09-14', className: ['event-paid'] });
     expect(line.length).toBeLessThanOrEqual(120);
     expect(line.startsWith('\\-- x')).toBe(true);
     expect(line.endsWith('… — 2026-09-14 — paid')).toBe(true);
   });
 
   it('says "no date" for an event without a start', () => {
-    expect(briefLine({ title: 'Field trip', className: ['event-closed'] })).toBe('Field trip — no date — closed');
+    expect(calendarBriefLine({ title: 'Field trip', className: ['event-closed'] })).toBe('Field trip — no date — closed');
   });
 });

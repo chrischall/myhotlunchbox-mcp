@@ -4,6 +4,8 @@ import {
   resolveStateFile,
   type BearerTokens,
   type SyncStatePersistence,
+  credentialBinding,
+  reportCacheWriteFailure as sharedReportCacheWriteFailure,
 } from '@chrischall/mcp-utils/session';
 import { parseBoolEnv } from '@chrischall/mcp-utils';
 import { loadConfig } from './config.js';
@@ -36,33 +38,28 @@ export function createTokenCache(
 ): SyncStatePersistence<BearerTokens> | null {
   if (!parseBoolEnv('MYHOTLUNCHBOX_TOKEN_CACHE', { env, default: true })) return null;
   const { username, password, baseUrl } = loadConfig(env);
-  if (username === undefined || password === undefined) return null;
+  // NUL-joined (login case-folded, password verbatim), so a space in the
+  // password cannot shift the boundary between halves. The origin is bound
+  // too: a token pair minted against one base URL must never be replayed as a
+  // Bearer to another (a capture proxy, a typo). Null — no cache — when either
+  // credential is missing.
+  const boundTo = credentialBinding('password', username, password, baseUrl);
+  if (boundTo === null) return null;
 
   return createFileStatePersistence<BearerTokens>({
     filePath: tokenCachePath(env),
-    // Joined on a NUL, written as an escape rather than a literal byte: a
-    // password may contain spaces, so a space-joined pair could collide with a
-    // different pair by shifting the boundary between the two halves.
-    // The origin is bound too: a token pair minted against one base URL must
-    // never be replayed as a Bearer to another (a capture proxy, a typo).
-    boundTo: [username.trim().toLowerCase(), password, baseUrl].join('\u0000'),
+    boundTo,
     // Only a token pair is ever stored — never the username or password.
     validate: (raw) => (isBearerTokens(raw) ? raw : null),
   });
 }
 
 /**
- * Report a cache write that failed. Not fatal: the tokens are re-mintable from
- * the credentials in the environment, so a lost write costs the next start a
- * login rather than access. Worth saying, though — a read-only data dir
- * otherwise looks exactly like a server that never caches.
- *
- * stderr only; stdout is the JSON-RPC channel.
+ * Report a cache write that failed (mcp-utils' shared stderr reporter). Not
+ * fatal: the tokens are re-mintable from the credentials in the environment,
+ * so a lost write costs the next start a login rather than access.
  */
-export function reportCacheWriteFailure(err: unknown): void {
-  const detail = err instanceof Error ? err.message : String(err);
-  console.error(
-    `[myhotlunchbox-mcp] could not cache the OAuth tokens (${detail}); continuing ` +
-      'without the cache — every restart will log in again until this is fixed.',
-  );
-}
+export const reportCacheWriteFailure = sharedReportCacheWriteFailure('myhotlunchbox-mcp', {
+  what: 'the OAuth tokens',
+  consequence: 'log in again',
+});

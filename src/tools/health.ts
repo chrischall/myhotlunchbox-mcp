@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { RateLimitError, UnreachableError } from '@chrischall/mcp-utils';
+import { RateLimitError, UnreachableError, messageOf } from '@chrischall/mcp-utils';
 import { registerCredentialHealthcheckTool } from '@chrischall/mcp-utils/healthcheck';
 import type { MhlbClient } from '../client.js';
 import { loadConfig, type MhlbConfig } from '../config.js';
@@ -25,7 +25,7 @@ import { loadConfig, type MhlbConfig } from '../config.js';
 const NOT_CONFIGURED = 'credentials are not configured';
 
 export function classifyMhlbError(err: unknown): { kind: string; hint?: string } | undefined {
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = messageOf(err);
 
   if (msg.includes(NOT_CONFIGURED)) return { kind: 'no_credential' };
   // Throttled or down (the token endpoint included): the credential was never

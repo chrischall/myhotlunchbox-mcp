@@ -1,3 +1,4 @@
+import { asString, isRecord, withTimeoutOr } from '@chrischall/mcp-utils';
 import type { MhlbClient } from '../client.js';
 
 /**
@@ -32,11 +33,10 @@ export function buildStudentDirectory(rows: unknown): StudentDirectory | null {
   if (!Array.isArray(rows)) return null;
   const users: Array<{ id: number; label: string }> = [];
   for (const row of rows) {
-    if (!row || typeof row !== 'object') continue;
-    const r = row as Record<string, unknown>;
-    const id = typeof r.id === 'number' ? r.id : typeof r.id === 'string' && RAW_ID.test(r.id) ? Number(r.id) : NaN;
+    if (!isRecord(row)) continue;
+    const id = typeof row.id === 'number' ? row.id : typeof row.id === 'string' && RAW_ID.test(row.id) ? Number(row.id) : NaN;
     if (!Number.isSafeInteger(id) || id <= 0) continue;
-    const name = typeof r.firstName === 'string' && r.firstName.trim() !== '' ? r.firstName.trim() : String(id);
+    const name = asString(row.firstName, { trim: true }) ?? String(id);
     users.push({ id, label: name });
   }
   if (users.length === 0) return null;
@@ -78,18 +78,5 @@ export async function loadStudentDirectory(
   client: MhlbClient,
   timeoutMs: number = STUDENT_LIST_TIMEOUT_MS,
 ): Promise<StudentDirectory | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
-    timer.unref();
-  });
-  const listing = client
-    .get<unknown>('/parent/childrenInfo')
-    .then(buildStudentDirectory)
-    .catch(() => null);
-  try {
-    return await Promise.race([listing, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return withTimeoutOr(client.get<unknown>('/parent/childrenInfo').then(buildStudentDirectory), timeoutMs, null);
 }
