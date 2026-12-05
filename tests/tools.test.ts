@@ -1,6 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIRM_FLOW_SENTENCE } from '@chrischall/mcp-utils';
-import { createTestHarness, parseToolResult, type TestHarness, type TestHarnessOptions } from '@chrischall/mcp-utils/test';
+import {
+  CONFIRM_ENV_KEYS,
+  ELICIT_ACCEPT,
+  ELICIT_DECLINE,
+  callConfirmed,
+  createTestHarness,
+  parseToolResult,
+  restoreEnvAfterEach,
+  type TestHarnessOptions,
+} from '@chrischall/mcp-utils/test';
 import { MhlbClient } from '../src/client.js';
 import { registerAccountTools } from '../src/tools/account.js';
 import { registerStudentTools } from '../src/tools/students.js';
@@ -60,24 +69,11 @@ type PhaseOne = {
   preview: { action: string; method: string; path: string; willSend?: unknown; willSendQuery?: unknown; notes: string[] };
 };
 
-/** Phase 1 then phase 2 with the returned token — the token-flow equivalent of the old `confirm: true`. */
-async function callConfirmed(harness: TestHarness, name: string, args: Record<string, unknown>) {
-  const first = parseToolResult<PhaseOne>(await harness.callTool(name, args));
-  expect(first.status).toBe('confirmation-required');
-  return harness.callTool(name, { ...args, confirmToken: first.confirmToken });
-}
-
-const ENV_KEYS = ['MCP_CONFIRM_MODE', 'MCP_CONFIRM_TTL_SECONDS', 'MCP_CONFIRM_SECRET'] as const;
-let savedEnv: Record<string, string | undefined> = {};
+// The confirm kit's env, cleared before each test (a developer's own
+// MCP_CONFIRM_MODE must not change the suite) and restored after.
+restoreEnvAfterEach(CONFIRM_ENV_KEYS);
 beforeEach(() => {
-  savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
-  for (const k of ENV_KEYS) delete process.env[k];
-});
-afterEach(() => {
-  for (const k of ENV_KEYS) {
-    if (savedEnv[k] === undefined) delete process.env[k];
-    else process.env[k] = savedEnv[k];
-  }
+  for (const k of CONFIRM_ENV_KEYS) delete process.env[k];
 });
 
 describe('confirmation gating', () => {
@@ -226,9 +222,7 @@ describe('confirmation gating', () => {
   });
 
   it('writes when a client that can be prompted accepts', async () => {
-    const { harness, fetchSpy } = await harnessWithSpy({ ok: true }, {
-      elicitation: async () => ({ action: 'accept', content: { confirmed: true } }),
-    });
+    const { harness, fetchSpy } = await harnessWithSpy({ ok: true }, ELICIT_ACCEPT);
     try {
       const result = await harness.callTool('mhlb_apply_coupon', { code: 'SAVE10' });
       expect(result.isError).toBeFalsy();
@@ -239,9 +233,7 @@ describe('confirmation gating', () => {
   });
 
   it('does not write when a client that can be prompted declines', async () => {
-    const { harness, fetchSpy } = await harnessWithSpy({ ok: true }, {
-      elicitation: async () => ({ action: 'decline' }),
-    });
+    const { harness, fetchSpy } = await harnessWithSpy({ ok: true }, ELICIT_DECLINE);
     try {
       await harness.callTool('mhlb_apply_coupon', { code: 'SAVE10' });
       expect(fetchSpy).not.toHaveBeenCalled();
