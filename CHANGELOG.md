@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.2](https://github.com/chrischall/myhotlunchbox-mcp/compare/v1.3.1...v1.3.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#154](https://github.com/chrischall/myhotlunchbox-mcp/issues/154)) ([e65d61f](https://github.com/chrischall/myhotlunchbox-mcp/commit/e65d61fa55ab059b8411cf6043f4dd35b679e3aa))
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 in the security group across 1 directory ([#153](https://github.com/chrischall/myhotlunchbox-mcp/issues/153)) ([bd85bae](https://github.com/chrischall/myhotlunchbox-mcp/commit/bd85bae96050991b217d94e66a53667406245d52))
+* **deps:** bump the production-dependencies group across 1 directory with 2 updates ([#156](https://github.com/chrischall/myhotlunchbox-mcp/issues/156)) ([c1bd797](https://github.com/chrischall/myhotlunchbox-mcp/commit/c1bd797bc29621fa2e7824bd82510a76d90a8ef6))
+* **deps:** bump the production-dependencies group with 2 updates ([#146](https://github.com/chrischall/myhotlunchbox-mcp/issues/146)) ([5ebdfc2](https://github.com/chrischall/myhotlunchbox-mcp/commit/5ebdfc28e80a5f3087b82763defe7fc74f1ac792))
+* **deps:** bump the production-dependencies group with 2 updates ([#158](https://github.com/chrischall/myhotlunchbox-mcp/issues/158)) ([a5db539](https://github.com/chrischall/myhotlunchbox-mcp/commit/a5db539fc73adb0c869c8e709c270cadb6e90eb9))
+
 ## [1.3.1](https://github.com/chrischall/myhotlunchbox-mcp/compare/v1.3.0...v1.3.1) (2026-11-07)
 
 
