@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.3](https://github.com/chrischall/myhotlunchbox-mcp/compare/v1.3.2...v1.3.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#161](https://github.com/chrischall/myhotlunchbox-mcp/issues/161)) ([c64951c](https://github.com/chrischall/myhotlunchbox-mcp/commit/c64951cfcc3f2cc0764d3b0aa8f3fb9aa0d96d8c))
+
 ## [1.3.2](https://github.com/chrischall/myhotlunchbox-mcp/compare/v1.3.1...v1.3.2) (2026-12-21)
 
 
